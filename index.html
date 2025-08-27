@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Tooth - B&F Dental</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #87CEEB, #E0F6FF);
+            font-family: Arial, sans-serif;
+        }
+        
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            border: 3px solid #2c3e50;
+            border-radius: 10px;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #87CEEB 0%, #98D8E8 70%, #90EE90 100%);
+        }
+        
+        canvas {
+            display: block;
+            background: transparent;
+        }
+        
+        #startScreen, #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 10;
+        }
+        
+        h1 {
+            font-size: 3em;
+            margin: 0;
+            color: #4A90E2;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        
+        h2 {
+            font-size: 2em;
+            margin: 20px 0;
+            color: #7BC142;
+        }
+        
+        p {
+            font-size: 1.2em;
+            margin: 10px 0;
+            max-width: 600px;
+        }
+        
+        button {
+            font-size: 1.5em;
+            padding: 15px 30px;
+            margin: 20px;
+            border: none;
+            border-radius: 10px;
+            background: #4A90E2;
+            color: white;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        button:hover {
+            background: #357ABD;
+        }
+        
+        #score {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 2em;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            z-index: 5;
+        }
+        
+        #powerUpIndicator {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #FFD700;
+            font-size: 1.2em;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            z-index: 5;
+            display: none;
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        
+        <div id="score">Score: 0</div>
+        <div id="powerUpIndicator">Power-Up Active!</div>
+        
+        <div id="startScreen">
+            <h1>B and F Dental</h1>
+            <h2>🦷 Flappy Tooth 🦷</h2>
+            <p>Help the tooth navigate through obstacles!</p>
+            <p>Collect B&F power-ups to widen gaps temporarily.</p>
+            <p><strong>Controls:</strong> Click or press SPACE to fly up</p>
+            <button onclick="startGame()">Start Game</button>
+        </div>
+        
+        <div id="gameOverScreen" class="hidden">
+            <h1>B and F Dental</h1>
+            <h2>Game Over!</h2>
+            <p id="finalScore">Final Score: 0</p>
+            <p>Thanks for playing Flappy Tooth!</p>
+            <button onclick="restartGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const scoreElement = document.getElementById('score');
+        const powerUpIndicator = document.getElementById('powerUpIndicator');
+        const finalScoreElement = document.getElementById('finalScore');
+
+        let gameState = 'start'; // 'start', 'playing', 'gameOver'
+        let score = 0;
+        let animationId;
+
+        // Game objects
+        let tooth = {
+            x: 100,
+            y: 300,
+            width: 25,
+            height: 30,
+            velocity: 0,
+            gravity: 0.15,
+            jump: -5
+        };
+
+        let obstacles = [];
+        let powerUps = [];
+        let powerUpActive = false;
+        let powerUpObstaclesLeft = 0;
+
+        // Game settings
+        let obstacleSpeed = 1.5;
+        let obstacleSpacing = 300;
+        let lastObstacleX = 800;
+        let baseGapSize = 350; // Starting gap size (extra easy)
+        let currentGapSize = baseGapSize;
+
+        function drawTooth() {
+            ctx.fillStyle = 'white';
+            ctx.strokeStyle = '#ddd';
+            ctx.lineWidth = 1.5;
+            
+            // Draw realistic tooth shape (molar-style)
+            ctx.beginPath();
+            
+            // Crown (top part of tooth)
+            ctx.moveTo(tooth.x + 2, tooth.y + tooth.height * 0.6);
+            ctx.lineTo(tooth.x + 2, tooth.y + 5);
+            ctx.quadraticCurveTo(tooth.x + 2, tooth.y, tooth.x + 7, tooth.y);
+            ctx.lineTo(tooth.x + tooth.width - 7, tooth.y);
+            ctx.quadraticCurveTo(tooth.x + tooth.width - 2, tooth.y, tooth.x + tooth.width - 2, tooth.y + 5);
+            ctx.lineTo(tooth.x + tooth.width - 2, tooth.y + tooth.height * 0.6);
+            
+            // Tooth cusps (bumpy crown surface)
+            ctx.lineTo(tooth.x + tooth.width * 0.8, tooth.y + tooth.height * 0.5);
+            ctx.lineTo(tooth.x + tooth.width * 0.6, tooth.y + tooth.height * 0.6);
+            ctx.lineTo(tooth.x + tooth.width * 0.4, tooth.y + tooth.height * 0.5);
+            ctx.lineTo(tooth.x + tooth.width * 0.2, tooth.y + tooth.height * 0.6);
+            
+            // Root (narrow bottom part)
+            ctx.lineTo(tooth.x + tooth.width * 0.3, tooth.y + tooth.height * 0.8);
+            ctx.quadraticCurveTo(tooth.x + tooth.width * 0.4, tooth.y + tooth.height, tooth.x + tooth.width * 0.5, tooth.y + tooth.height);
+            ctx.quadraticCurveTo(tooth.x + tooth.width * 0.6, tooth.y + tooth.height, tooth.x + tooth.width * 0.7, tooth.y + tooth.height * 0.8);
+            
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            
+            // Add some tooth details
+            ctx.fillStyle = '#f5f5f5';
+            ctx.beginPath();
+            // Small indentation on crown
+            ctx.ellipse(tooth.x + tooth.width * 0.5, tooth.y + tooth.height * 0.3, 3, 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function createObstacle(x) {
+            const gapY = Math.random() * (canvas.height - currentGapSize - 100) + 50;
+            
+            obstacles.push({
+                x: x,
+                topHeight: gapY,
+                bottomY: gapY + currentGapSize,
+                bottomHeight: canvas.height - (gapY + currentGapSize),
+                width: 60,
+                passed: false,
+                originalGap: currentGapSize
+            });
+        }
+
+        function createPowerUp(x, y) {
+            powerUps.push({
+                x: x,
+                y: y,
+                width: 30,
+                height: 20,
+                collected: false
+            });
+        }
+
+        function drawObstacles() {
+            ctx.fillStyle = '#2c3e50';
+            obstacles.forEach(obstacle => {
+                // Top obstacle
+                ctx.fillRect(obstacle.x, 0, obstacle.width, obstacle.topHeight);
+                // Bottom obstacle
+                ctx.fillRect(obstacle.x, obstacle.bottomY, obstacle.width, obstacle.bottomHeight);
+            });
+        }
+
+        function drawPowerUps() {
+            powerUps.forEach(powerUp => {
+                if (!powerUp.collected) {
+                    // Draw power-up background
+                    ctx.fillStyle = '#FFD700';
+                    ctx.fillRect(powerUp.x, powerUp.y, powerUp.width, powerUp.height);
+                    
+                    // Draw "B&F" text
+                    ctx.fillStyle = '#2c3e50';
+                    ctx.font = 'bold 12px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('B&F', powerUp.x + powerUp.width/2, powerUp.y + powerUp.height/2 + 4);
+                }
+            });
+        }
+
+        function updateGame() {
+            if (gameState !== 'playing') return;
+
+            // Update tooth physics
+            tooth.velocity += tooth.gravity;
+            tooth.y += tooth.velocity;
+
+            // Check boundaries
+            if (tooth.y < 0 || tooth.y + tooth.height > canvas.height) {
+                gameOver();
+                return;
+            }
+
+            // Update obstacles
+            obstacles.forEach(obstacle => {
+                obstacle.x -= obstacleSpeed;
+                
+                // Check collision
+                if (tooth.x < obstacle.x + obstacle.width &&
+                    tooth.x + tooth.width > obstacle.x &&
+                    (tooth.y < obstacle.topHeight || 
+                     tooth.y + tooth.height > obstacle.bottomY)) {
+                    gameOver();
+                    return;
+                }
+
+                // Check if passed obstacle
+                if (!obstacle.passed && obstacle.x + obstacle.width < tooth.x) {
+                    obstacle.passed = true;
+                    score++;
+                    scoreElement.textContent = `Score: ${score}`;
+                    
+                    // Increase difficulty gradually
+                    if (score % 15 === 0 && baseGapSize > 250) {
+                        baseGapSize -= 5; // Make gap smaller every 15 points
+                        obstacleSpeed += 0.03; // Very tiny speed increase
+                    }
+                }
+            });
+
+            // Update power-ups
+            powerUps.forEach(powerUp => {
+                if (!powerUp.collected) {
+                    powerUp.x -= obstacleSpeed;
+                    
+                    // Check collision with power-up
+                    if (tooth.x < powerUp.x + powerUp.width &&
+                        tooth.x + tooth.width > powerUp.x &&
+                        tooth.y < powerUp.y + powerUp.height &&
+                        tooth.y + tooth.height > powerUp.y) {
+                        powerUp.collected = true;
+                        activatePowerUp();
+                        // Add bonus score for collecting B&F power-up
+                        score += 10;
+                        scoreElement.textContent = `Score: ${score}`;
+                    }
+                }
+            });
+
+            // Remove obstacles and power-ups that are off-screen
+            obstacles = obstacles.filter(obstacle => obstacle.x + obstacle.width > -100);
+            powerUps = powerUps.filter(powerUp => powerUp.x + powerUp.width > -100);
+
+            // Create new obstacles
+            const lastObstacle = obstacles.length > 0 ? obstacles[obstacles.length - 1] : null;
+            const shouldCreateObstacle = !lastObstacle || (lastObstacleX - lastObstacle.x > obstacleSpacing);
+            
+            if (shouldCreateObstacle) {
+                // Update current gap size based on power-up status
+                if (powerUpActive && powerUpObstaclesLeft > 0) {
+                    currentGapSize = baseGapSize * 2;
+                    powerUpObstaclesLeft--;
+                    if (powerUpObstaclesLeft === 0) {
+                        deactivatePowerUp();
+                    }
+                } else {
+                    currentGapSize = baseGapSize;
+                }
+                
+                createObstacle(lastObstacleX);
+                
+                // Random chance to create power-up
+                if (Math.random() < 0.4) { // 40% chance (much more frequent)
+                    const gapY = Math.random() * (canvas.height - currentGapSize - 100) + 50;
+                    createPowerUp(lastObstacleX + 30, gapY + currentGapSize/2 - 10);
+                }
+                
+                lastObstacleX += obstacleSpacing;
+            }
+        }
+
+        function activatePowerUp() {
+            powerUpActive = true;
+            powerUpObstaclesLeft = 5;
+            powerUpIndicator.style.display = 'block';
+        }
+
+        function deactivatePowerUp() {
+            powerUpActive = false;
+            powerUpObstaclesLeft = 0;
+            powerUpIndicator.style.display = 'none';
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (gameState === 'playing') {
+                drawObstacles();
+                drawPowerUps();
+                drawTooth();
+            }
+        }
+
+        function gameLoop() {
+            updateGame();
+            draw();
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        function startGame() {
+            // Cancel any existing animation loop
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+            }
+            
+            gameState = 'playing';
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            
+            // Reset game state completely
+            score = 0;
+            scoreElement.textContent = `Score: ${score}`;
+            tooth.x = 100;
+            tooth.y = 300;
+            tooth.velocity = 0;
+            obstacles = [];
+            powerUps = [];
+            powerUpActive = false;
+            powerUpObstaclesLeft = 0;
+            powerUpIndicator.style.display = 'none';
+            lastObstacleX = 800;
+            obstacleSpeed = 1.5;
+            baseGapSize = 350;
+            currentGapSize = baseGapSize;
+            
+            // Create initial obstacles with safe spacing
+            createObstacle(1000);
+            createObstacle(1300);
+            createObstacle(1600);
+            lastObstacleX = 1600;
+            
+            gameLoop();
+        }
+
+        function gameOver() {
+            gameState = 'gameOver';
+            finalScoreElement.textContent = `Final Score: ${score}`;
+            gameOverScreen.classList.remove('hidden');
+            cancelAnimationFrame(animationId);
+            deactivatePowerUp();
+        }
+
+        function restartGame() {
+            startGame();
+        }
+
+        function jump() {
+            if (gameState === 'playing') {
+                tooth.velocity = tooth.jump;
+            }
+        }
+
+        // Event listeners
+        canvas.addEventListener('click', (e) => {
+            e.preventDefault();
+            jump();
+        });
+        
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.key === ' ') {
+                e.preventDefault();
+                jump();
+            }
+        });
+
+        // Touch support for mobile
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            jump();
+        });
+
+        // Start the game loop for drawing
+        gameLoop();
+    </script>
+</body>
+</html>
